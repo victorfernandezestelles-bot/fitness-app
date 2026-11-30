@@ -86,6 +86,9 @@ export function viewHoy() {
 
   ${backupDue ? `<div class="notice"><p>Hace más de una semana que no guardas una copia de tus datos.</p><button type="button" class="btn small" data-act="export-json">Guardar copia</button></div>` : ''}
 
+  ${day.est ? `<label class="check day-est"><input type="checkbox" checked data-change="day-est">
+      <span><b>Estimado</b> <small class="muted">· comidas copiadas de otro día. Desmárcalo si son las que comiste de verdad.</small></span></label>` : ''}
+
   ${hasTrainGoals() ? `<div class="day-type">
       <span><b>${train ? 'Día de entreno' : 'Día de descanso'}</b> · objetivos de ${train ? 'entreno' : 'descanso'}</span>
       <button type="button" class="btn ghost small" data-act="day-type">Cambiar a ${train ? 'descanso' : 'entreno'}</button>
@@ -239,7 +242,7 @@ SHEETS.calendar = {
       const future = d > t;
       const mk = future ? {} : dayMarks(d);
       for (const k of Object.keys(count)) if (mk[k]) count[k]++;
-      const label = [dateLong(d), mk.kcal && 'calorías en objetivo', mk.steps && 'pasos cumplidos', mk.train && 'entrenado'].filter(Boolean).join(', ');
+      const label = [dateLong(d), dayOf(d).est && 'comidas estimadas', mk.kcal && 'calorías en objetivo', mk.steps && 'pasos cumplidos', mk.train && 'entrenado'].filter(Boolean).join(', ');
       cells += `<button type="button" class="cal-cell${d === t ? ' today' : ''}${d === S.ui.date ? ' sel' : ''}${future ? ' future' : ''}" data-act="cal-day" data-d="${d}" aria-label="${label}" ${future ? 'disabled' : ''}>
         <span class="cal-n">${dnum}</span>
         <span class="cal-dots" aria-hidden="true">${mk.kcal ? '<i class="d-kcal"></i>' : ''}${mk.steps ? '<i class="d-steps"></i>' : ''}${mk.train ? '<i class="d-train"></i>' : ''}</span>
@@ -404,11 +407,13 @@ export function repeatBlock(s) {
   </div>`;
 }
 
-export function copyEntries(from, to, meal) {
+// est = true marca el día como «Estimado» (comidas copiadas, no apuntadas de verdad)
+export function copyEntries(from, to, meal, est = false) {
   const src = dayOf(from).entries.filter((e) => !meal || e.meal === meal);
   if (!src.length) return 0;
   const day = ensureDay(to);
   for (const e of src) day.entries.push({ ...structuredClone(e), id: uid() });
+  if (est) day.est = true;
   saveDay(to);
   return src.length;
 }
@@ -429,6 +434,8 @@ SHEETS.copy = {
     return `
       <label class="field"><span>Copiar desde el día</span><input id="copy-from" type="date" value="${s.from}" max="${today()}" data-change="copy-from"></label>
       ${src.length ? groups : `<p class="empty">El ${dateLong(s.from)} no tiene nada apuntado${s.mode === 'day' ? '' : ` en ${MEAL_NAME[s.meal].toLowerCase()}`}.</p>`}
+      ${s.mode === 'day' && src.length ? `<label class="check top-gap"><input id="copy-est" type="checkbox" ${s.est === false ? '' : 'checked'} data-change="copy-est">
+        <span><b>Estimado</b> <small class="muted">· para los días que no apuntaste y rellenas copiando otro. Quítalo si de verdad comiste lo mismo.</small></span></label>` : ''}
       <div class="sheet-actions">
         <button type="button" class="btn primary" data-act="copy-run" ${src.length ? '' : 'disabled'}>Copiar ${src.length} ${src.length === 1 ? 'alimento' : 'alimentos'} (${fmt(kcal)} kcal) a ${dayLabel(s.date).toLowerCase()}</button>
       </div>`;
@@ -988,7 +995,7 @@ Object.assign(ACTIONS, {
       return;
   },
   'copy-run': async (el, top, act) => {
-      const n = copyEntries(top.from, top.date, top.mode === 'day' ? null : top.meal);
+      const n = copyEntries(top.from, top.date, top.mode === 'day' ? null : top.meal, top.mode === 'day' && top.est !== false);
       S.ui.tab = 'hoy'; S.ui.date = top.date;
       closeSheets();
       toast(`${n} ${n === 1 ? 'alimento copiado' : 'alimentos copiados'}`);
@@ -1149,6 +1156,15 @@ Object.assign(INPUTS, {
 
 Object.assign(CHANGES, {
   'copy-from': (el, top) => { if (top && el.value) { top.from = el.value; renderSheets(); } },
+  'copy-est': (el, top) => { if (top) top.est = el.checked; },
+  'day-est': (el) => {
+    const date = S.ui.date;
+    const day = ensureDay(date);
+    const set = (v) => { const d = ensureDay(date); if (v) d.est = true; else delete d.est; saveDay(date); render(); };
+    if (el.checked) { set(true); return; }
+    delete day.est; saveDay(date); render();
+    toast('Ya no está marcado como estimado', { undo: () => set(true) });
+  },
   steps: (el) => {
     const v = num(el.value);
     // Un texto que no es un número no borra lo apuntado

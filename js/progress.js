@@ -297,7 +297,7 @@ export function viewEnergy() {
   if (de.ready) {
     body = `<div class="stats">
         <div><span class="stat-l">Tu mantenimiento</span><span class="stat-v">${fmt(Math.round(de.tdee / 10) * 10)}<small> kcal</small></span><span class="stat-s">según tus datos</span></div>
-        <div><span class="stat-l">Comes de media</span><span class="stat-v">${fmt(de.kcalAvg)}<small> kcal</small></span><span class="stat-s">${de.intakeDays} días apuntados</span></div>
+        <div><span class="stat-l">Comes de media</span><span class="stat-v">${fmt(de.kcalAvg)}<small> kcal</small></span><span class="stat-s">${de.intakeDays} días apuntados${de.estDays ? ` (${de.estDays} ${de.estDays === 1 ? 'estimado' : 'estimados'})` : ''}</span></div>
         <div><span class="stat-l">Tendencia</span><span class="stat-v">${de.weekly > 0 ? '+' : de.weekly < 0 ? '−' : ''}${fmt(Math.abs(de.weekly), 2)}<small> kg/sem</small></span><span class="stat-s">${de.weightDays} pesajes</span></div>
       </div>
       <p class="hint">Calculado con las últimas 4 semanas: lo que comes de media menos lo que explica el cambio de tu peso (1 kg ≈ 7.700 kcal). Solo es fiable si apuntas todo lo que comes.${fe ? ` La fórmula daría ${fmt(Math.round(fe.tdee / 10) * 10)} kcal.` : ''}</p>`;

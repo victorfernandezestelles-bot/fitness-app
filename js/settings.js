@@ -168,12 +168,12 @@ export async function exportCsvDiario() {
 
 export async function exportCsvResumen() {
   const dates = [...new Set([...Object.keys(S.days), ...Object.keys(S.weights)])].sort();
-  const rows = [['fecha', 'kcal', 'proteinas (g)', 'hidratos (g)', 'grasas (g)', 'fibra (g)', 'sal (g)', 'pasos', 'peso (kg)'].join(';')];
+  const rows = [['fecha', 'kcal', 'proteinas (g)', 'hidratos (g)', 'grasas (g)', 'fibra (g)', 'sal (g)', 'pasos', 'peso (kg)', 'comidas estimadas'].join(';')];
   for (const d of dates) {
     const day = dayOf(d);
     const { tot } = sumNut(day.entries.map((e) => e.n));
     rows.push([d, csvNum(tot.kcal, 0), csvNum(tot.p), csvNum(tot.c), csvNum(tot.f), csvNum(tot.fi), csvNum(tot.sal, 2),
-      day.steps ?? '', csvNum(S.weights[d], 2)].join(';'));
+      day.steps ?? '', csvNum(S.weights[d], 2), day.est && day.entries.length ? 'sí' : ''].join(';'));
   }
   await deliverCsv('fitness-resumen', rows);
 }

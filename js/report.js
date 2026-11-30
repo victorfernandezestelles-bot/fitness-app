@@ -52,7 +52,7 @@ function exerciseLine(we) {
   const eff = (we.sets || []).filter((st) => st.t !== 'w' && isEffective(st));
   if (!eff.length) return null;
   const rir = eff.filter((st) => !isSeg(st) && st.rir != null).map((st) => fmt(st.rir));
-  return { name: exName(we), sets: setsText(eff), rir: rir.length ? rir.join('/') : '' };
+  return { name: exName(we), sets: setsText(eff), rir: rir.length ? rir.join('/') : '', note: we.note || '' };
 }
 
 // Contenido del informe; text = true para la versión en texto
@@ -60,7 +60,7 @@ function dayParts(x, withFoods) {
   const out = { food: '', meals: [], body: '', workouts: [], activities: [], measures: '' };
   if (x.food) {
     const g = x.goals?.kcal;
-    out.food = `${fmt(x.food.kcal)} kcal${g ? ` (objetivo ${fmt(g)})` : ''} · P ${fmt(x.food.p)} · H ${fmt(x.food.c)} · G ${fmt(x.food.f)} g`;
+    out.food = `${x.est ? '(estimado) ' : ''}${fmt(x.food.kcal)} kcal${g ? ` (objetivo ${fmt(g)})` : ''} · P ${fmt(x.food.p)} · H ${fmt(x.food.c)} · G ${fmt(x.food.f)} g`;
     if (withFoods) {
       out.meals = MEALS.map(([k, l]) => {
         const list = x.entries.filter((e) => (e.meal || 'otros') === k);
@@ -87,7 +87,7 @@ function summaryLines(r) {
       : `${w.n} pesadas · de ${fmt(w.first.weight, 1)} kg (${numDate(w.first.d)}) a ${fmt(w.last.weight, 1)} kg (${numDate(w.last.d)})`;
     out.push(['Peso', `${fmt(w.avg, 1)} kg de media`, sub + (w.trend != null ? ` · primera semana frente a la última: ${signed(w.trend)} kg` : '')]);
   } else out.push(['Peso', '–', 'sin pesadas']);
-  out.push(r.kcal.n ? ['Calorías', `${fmt(r.kcal.avg)} kcal de media`, `${r.kcal.n} de ${r.n} días apuntados${r.kcal.goal ? ` · objetivo medio ${fmt(r.kcal.goal)}` : ''}`] : ['Calorías', '–', 'ningún día apuntado']);
+  out.push(r.kcal.n ? ['Calorías', `${fmt(r.kcal.avg)} kcal de media`, `${r.kcal.n} de ${r.n} días apuntados${r.kcal.est ? ` (${r.kcal.est} ${r.kcal.est === 1 ? 'estimado' : 'estimados'})` : ''}${r.kcal.goal ? ` · objetivo medio ${fmt(r.kcal.goal)}` : ''}`] : ['Calorías', '–', 'ningún día apuntado']);
   if (r.kcal.n) out.push(['Macros', `P ${fmt(r.kcal.p)} · H ${fmt(r.kcal.c)} · G ${fmt(r.kcal.f)} g`, 'media de los días apuntados']);
   out.push(r.steps.n ? ['Pasos', `${fmt(r.steps.avg)} de media`, `${plural(r.steps.n, 'día', 'días')}${r.steps.hit != null ? ` · ${r.steps.hit} con el objetivo de ${fmt(goalSteps)}` : ''}`] : ['Pasos', '–', 'sin datos']);
   out.push(r.sleep.n ? ['Sueño', `${fmt(r.sleep.avg, 1)} h de media`, plural(r.sleep.n, 'noche', 'noches')] : ['Sueño', '–', 'sin datos']);
@@ -108,7 +108,7 @@ function reportHTML(r, withFoods) {
       ${p.meals.length ? `<ul class="rep-list">${p.meals.map((m) => `<li><b>${esc(m.l)}:</b> ${esc(m.items.join(', '))}</li>`).join('')}</ul>` : ''}
       ${p.body ? `<p>${esc(p.body)}</p>` : ''}
       ${p.workouts.map((w) => `<p><b>Entreno «${esc(w.title)}»</b></p>
-        <ul class="rep-list">${w.lines.map((l) => `<li>${esc(l.name)}: ${esc(l.sets)}${l.rir ? ` <span class="muted">· RIR ${esc(l.rir)}</span>` : ''}</li>`).join('')}</ul>`).join('')}
+        <ul class="rep-list">${w.lines.map((l) => `<li>${esc(l.name)}: ${esc(l.sets)}${l.rir ? ` <span class="muted">· RIR ${esc(l.rir)}</span>` : ''}${l.note ? ` <span class="muted">· Nota: ${esc(l.note)}</span>` : ''}</li>`).join('')}</ul>`).join('')}
       ${p.activities.map((a) => `<p><b>Actividad:</b> ${esc(a)}</p>`).join('')}
       ${p.measures ? `<p><b>Medidas:</b> ${esc(p.measures)}</p>` : ''}
     </article>`;
@@ -134,7 +134,7 @@ export function reportText(r, withFoods) {
     if (p.body) out.push(p.body);
     for (const w of p.workouts) {
       out.push(`Entreno «${w.title}»`);
-      for (const l of w.lines) out.push(`  ${l.name}: ${l.sets}${l.rir ? ` · RIR ${l.rir}` : ''}`);
+      for (const l of w.lines) out.push(`  ${l.name}: ${l.sets}${l.rir ? ` · RIR ${l.rir}` : ''}${l.note ? ` · Nota: ${l.note}` : ''}`);
     }
     for (const a of p.activities) out.push(`Actividad: ${a}`);
     if (p.measures) out.push(`Medidas: ${p.measures}`);

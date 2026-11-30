@@ -3,7 +3,7 @@ import { TEMPLATES } from './templates.js';
 import { bodyPair, bodySVG, dominantView, musclesLabel } from './bodymap.js';
 import { $, addDays, clockLabel, csvNum, csvText, dateShort, dayLabel, deliverCsv, durLabel, esc, fmt, inputVal, norm, num, parseISO, plural, restLabel, today, uid } from './util.js';
 import { S, saveExercises, saveRoutines, saveSettings, saveWorkout } from './state.js';
-import { SEG_LABEL, allExercises, currentGym, emptySet, exCfg, exName, exerciseHistory, getEx, gymList, gymName, gymOf, gymsUsed, isEffective, isSeg, lastPerformance, mondayOf, musclesText, nextInRotation, setText, setsText, suggestion, weekLevels, weekVolume, workoutDuration, workoutLevels, workoutStats, workoutVolume, workoutsSorted } from './derived.js';
+import { SEG_LABEL, allExercises, currentGym, emptySet, exCfg, exName, exerciseHistory, fixedNote, getEx, gymList, gymName, gymOf, gymsUsed, isEffective, isSeg, lastPerformance, mondayOf, musclesText, nextInRotation, setText, setsText, suggestion, weekLevels, weekVolume, workoutDuration, workoutLevels, workoutStats, workoutVolume, workoutsSorted } from './derived.js';
 import { ACTIONS, CHANGES, FORMS, HOOKS, INPUTS, SHEETS, VIEWS, closeSheets, pageList, popSheet, popTo, pushSheet, render, renderSheets, replaceTop, toast, undoable } from './ui.js';
 import { bar } from './food.js';
 import { drawSeries } from './progress.js';
@@ -172,7 +172,7 @@ SHEETS.workout = {
       const last = lastPerformance(we.exId, w);
       const cfg = exCfg(we.exId);
       const sug = suggestion(last, cfg);
-      const fixedNote = S.settings.exNotes?.[we.exId];
+      const fixed = fixedNote(we.exId, gymOf(w));
       const ssTag = we.ss && ssLetters[we.ss] ? `<span class="ss-tag">Superserie ${ssLetters[we.ss]}</span>` : '';
       const ssCls = we.ss && ssLetters[we.ss] ? ` in-ss${w.exercises[i + 1]?.ss === we.ss ? ' ss-next' : ''}${w.exercises[i - 1]?.ss === we.ss ? ' ss-prev' : ''}` : '';
       const allDone = we.sets.length > 0 && we.sets.every((x) => x.done);
@@ -220,8 +220,8 @@ SHEETS.workout = {
       return `
       <section class="wk-ex${ssCls}">${ssTag}${head}
         <p class="wk-muscles">${esc(musclesText(ex))}</p>
-        ${fixedNote ? `<p class="wk-note"><b>Nota:</b> ${esc(fixedNote)}</p>` : ''}
-        ${we.note ? `<p class="wk-note today"><b>Hoy:</b> ${esc(we.note)}</p>` : ''}
+        ${fixed ? `<button type="button" class="wk-note" data-act="ex-note-open" data-i="${i}"><b>Fija${gymOf(w) ? ` en ${esc(gymName(gymOf(w)))}` : ''}:</b> ${esc(fixed)}</button>` : ''}
+        ${we.note ? `<button type="button" class="wk-note today" data-act="ex-note-open" data-i="${i}"><b>Nota:</b> ${esc(we.note)}</button>` : ''}
         ${last ? `<p class="wk-last">Última vez (${dateShort(last.date)}): ${setsText(last.all)}</p>` : ''}
         ${sug ? `<p class="wk-sug ${sug.type}">${sug.text}</p>` : ''}
         <button type="button" class="wk-cfg" data-act="ex-cfg" data-id="${esc(we.exId)}">Rango ${cfg.min}–${cfg.max} reps · sube de ${fmt(cfg.inc, 2)} en ${fmt(cfg.inc, 2)} kg</button>
@@ -233,6 +233,7 @@ SHEETS.workout = {
           <button type="button" class="btn ghost small" data-act="set-add" data-i="${i}">+ Serie</button>
           <button type="button" class="btn ghost small" data-act="seg-add" data-t="d" data-i="${i}" ${segAnchor(we.sets) < 0 ? 'disabled' : ''}>+ Dropset</button>
           <button type="button" class="btn ghost small" data-act="seg-add" data-t="rp" data-i="${i}" ${segAnchor(we.sets) < 0 ? 'disabled' : ''}>+ Rest-pause</button>
+          ${we.note ? '' : `<button type="button" class="btn ghost small" data-act="ex-note-open" data-i="${i}">+ Nota</button>`}
           ${allDone ? `<button type="button" class="btn ghost small" data-act="wk-ex-toggle" data-i="${i}">Plegar</button>` : ''}
         </div>
       </section>`;
@@ -381,19 +382,37 @@ SHEETS['wk-ex-menu'] = {
   },
 };
 
-/* Notas: la fija del ejercicio (sale siempre) y la de esta sesión */
+/* Nota del ejercicio en este entreno. Con «Fija», sale en todos los entrenos de este ejercicio en este gimnasio. */
 SHEETS['ex-note'] = {
-  title: () => 'Notas',
+  title: () => 'Nota',
   render: (s) => {
-    const we = S.workouts[s.wid].exercises[s.i];
+    const w = S.workouts[s.wid];
+    const we = w.exercises[s.i];
+    const gym = gymOf(w);
+    const fixed = fixedNote(we.exId, gym);
+    // Sin nota de esta sesión se abre la fija (con la casilla marcada) para poder cambiarla o quitarla
+    if (s.text == null) { s.fix = !we.note && !!fixed; s.text = we.note || (s.fix ? fixed : ''); }
+    const where = gym ? `en ${esc(gymName(gym))}` : 'sin gimnasio';
     return `
-      <p class="sheet-sub"><b>${esc(exName(we))}</b></p>
-      <label class="field"><span>Nota fija del ejercicio</span><textarea id="note-fixed" rows="2" placeholder="p. ej. asiento en el 4, agarre neutro">${esc(S.settings.exNotes?.[we.exId] || '')}</textarea></label>
-      <p class="hint">Sale cada vez que hagas este ejercicio.</p>
-      <label class="field top-gap"><span>Nota de hoy</span><textarea id="note-today" rows="2" placeholder="p. ej. molestia en el codo">${esc(we.note || '')}</textarea></label>
+      <p class="sheet-sub"><b>${esc(exName(we))}</b> · ${dateShort(w.date)}${gym ? ` · ${esc(gymName(gym))}` : ''}</p>
+      <label class="field"><span>Nota</span><textarea id="note-text" rows="3" maxlength="500" placeholder="p. ej. máquina distinta, después de fondos, molestia en el codo">${esc(s.text)}</textarea></label>
+      <label class="check top-gap"><input type="checkbox" id="note-fix" ${s.fix ? 'checked' : ''}> Fija: que salga en todos los entrenos de este ejercicio ${where}</label>
+      ${we.note && fixed ? `<p class="hint">Además hay una nota fija ${where}: «${esc(fixed)}». <button type="button" class="link" data-act="ex-note-unfix">Quitarla</button></p>` : ''}
+      <p class="hint">Sin marcar, la nota es solo de este entreno.</p>
       <div class="sheet-actions"><button type="button" class="btn primary" data-act="ex-note-save">Guardar</button></div>`;
   },
 };
+
+// Nota fija de un ejercicio en un gimnasio: guardar o quitar (quitar también borra la antigua, válida en todos)
+function setFixedNote(exId, gym, text) {
+  const all = { ...(S.settings.gymNotes || {}) };
+  const mine = { ...(all[gym || ''] || {}) };
+  if (text) mine[exId] = text; else delete mine[exId];
+  if (Object.keys(mine).length) all[gym || ''] = mine; else delete all[gym || ''];
+  S.settings.gymNotes = all;
+  if (S.settings.exNotes?.[exId]) { const old = { ...S.settings.exNotes }; delete old[exId]; S.settings.exNotes = old; }
+  saveSettings();
+}
 
 /* Selector de ejercicios */
 SHEETS['ex-picker'] = {
@@ -1237,19 +1256,35 @@ Object.assign(ACTIONS, {
     saveWorkout(w.id);
     popTo(top.parent);
   },
-  'ex-note-open': (el, top) => pushSheet({ type: 'ex-note', wid: top.wid, i: top.i, parent: top.parent }),
+  // Desde el menú del ejercicio (top.wid) o desde el propio entreno (data-i)
+  'ex-note-open': (el, top) => {
+    if (top?.type === 'workout') pushSheet({ type: 'ex-note', wid: top.id, i: +el.dataset.i, parent: top });
+    else pushSheet({ type: 'ex-note', wid: top.wid, i: top.i, parent: top.parent });
+  },
   'ex-note-save': (el, top) => {
     const w = S.workouts[top.wid];
     const we = w.exercises[top.i];
-    const fixed = $('#note-fixed').value.trim();
-    const today_ = $('#note-today').value.trim();
-    const notes = { ...(S.settings.exNotes || {}) };
-    if (fixed) notes[we.exId] = fixed; else delete notes[we.exId];
-    S.settings.exNotes = notes;
-    saveSettings();
-    if (today_) we.note = today_; else delete we.note;
+    const text = ($('#note-text')?.value || '').replace(/\s+$/g, '').trim().slice(0, 500);
+    const fix = !!$('#note-fix')?.checked;
+    const gym = gymOf(w);
+    const hadFixed = !we.note && !!fixedNote(we.exId, gym);
+    if (fix) {
+      setFixedNote(we.exId, gym, text);
+      delete we.note;
+    } else {
+      // Desmarcar una nota fija la deja solo en este entreno
+      if (hadFixed) setFixedNote(we.exId, gym, '');
+      if (text) we.note = text; else delete we.note;
+    }
     saveWorkout(w.id);
     popTo(top.parent);
+  },
+  'ex-note-unfix': (el, top) => {
+    const w = S.workouts[top.wid];
+    setFixedNote(w.exercises[top.i].exId, gymOf(w), '');
+    top.text = ($('#note-text')?.value || '');
+    renderSheets();
+    toast('Nota fija quitada');
   },
 });
 

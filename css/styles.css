@@ -756,6 +756,9 @@ textarea { width: 100%; font: inherit; font-size: max(16px, 1rem); color: var(--
 #rest-timer.finished .rest-progress { background: var(--accent-ink); }
 .check { display: flex; align-items: center; gap: 10px; margin-top: 12px; min-height: 44px; }
 .check input { width: 22px; height: 22px; accent-color: var(--accent); }
+.check input { flex: none; }
+.check small { font-size: var(--step--1); }
+.day-est { margin: 4px 0 8px; font-size: var(--step--1); }
 body.resting .sheet-body { padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)); }
 body.resting .sheet-actions { padding-bottom: 76px; }
 body.resting #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 170px); }
@@ -1155,3 +1158,5 @@ body.sheet-open .tabbar { -webkit-backdrop-filter: none; backdrop-filter: none; 
 /* Gimnasio del entreno */
 .wk-gym { margin: 10px 0 14px; }
 .wk-gym .chips { margin-top: 6px; }
+/* Las notas del ejercicio se tocan para cambiarlas */
+button.wk-note { display: block; width: 100%; text-align: left; border: 0; color: var(--ink); font: inherit; font-size: var(--step--1); min-height: 36px; cursor: pointer; }

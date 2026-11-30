@@ -49,3 +49,21 @@ test('el volumen por músculo no se separa por gimnasio', () => {
   const v = D.periodVolume('2026-11-01', '2026-11-07');
   assert.equal(v.sessions, 3);
 });
+
+test('nota fija por gimnasio; las antiguas valen en todos', () => {
+  load();
+  S.settings.exNotes = { 'jalon': 'antigua' };
+  S.settings.gymNotes = { g2: { 'jalon': 'technogym' } };
+  assert.equal(D.fixedNote('jalon', 'g2'), 'technogym');
+  assert.equal(D.fixedNote('jalon', 'g1'), 'antigua');
+  S.settings.exNotes = {};
+  assert.equal(D.fixedNote('jalon', 'g1'), '');
+  assert.equal(D.fixedNote('jalon', ''), '');
+});
+
+test('las notas fijas por gimnasio conservan cualquier carácter al restaurar una copia', async () => {
+  const { cleanData } = await import('../js/util.js');
+  const out = cleanData({ gymNotes: { g1: { jalon: 'asiento "4" <alto>' } }, theme: '<x>' });
+  assert.equal(out.gymNotes.g1.jalon, 'asiento "4" <alto>');
+  assert.equal(out.theme, 'x');
+});

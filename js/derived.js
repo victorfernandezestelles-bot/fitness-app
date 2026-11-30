@@ -338,6 +338,12 @@ export function gymsUsed(exId) {
   }
   return [...seen.values()];
 }
+// Nota fija de un ejercicio en un gimnasio. Las antiguas (de antes de la 0.27) valen en todos los gimnasios.
+export function fixedNote(exId, gym) {
+  const byGym = S.settings.gymNotes?.[gym || '']?.[exId];
+  return byGym || S.settings.exNotes?.[exId] || '';
+}
+
 // Gimnasio para un entreno nuevo: el del último entreno, si sigue en la lista; si no, el primero de la lista
 export function currentGym() {
   const list = gymList();
@@ -489,17 +495,18 @@ export function dataEnergy() {
   const end = addDays(today(), -1);
   const start = addDays(end, -27);
   const intake = [];
+  let estDays = 0;
   for (let i = 0; i < 28; i++) {
     const day = S.days[addDays(start, i)];
     if (!day || !day.entries.length) continue;
     const k = day.entries.reduce((a, e) => a + (Number(e.n?.kcal) || 0), 0);
-    if (k >= 800) intake.push(k); // días con menos se consideran a medio apuntar
+    if (k >= 800) { intake.push(k); if (day.est) estDays++; } // días con menos se consideran a medio apuntar
   }
   const t0 = parseISO(start).getTime();
   const pts = Object.keys(S.weights).filter((d) => d >= start && d <= end).sort()
     .map((d) => ({ x: Math.round((parseISO(d).getTime() - t0) / 864e5), y: S.weights[d] }));
   const span = pts.length ? pts[pts.length - 1].x - pts[0].x : 0;
-  const base = { intakeDays: intake.length, weightDays: pts.length, span };
+  const base = { intakeDays: intake.length, estDays, weightDays: pts.length, span };
   if (intake.length < 14 || pts.length < 8 || span < 14) return { ready: false, ...base };
   const mx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
   const my = pts.reduce((a, p) => a + p.y, 0) / pts.length;
@@ -562,7 +569,7 @@ export function weekReport(monday) {
   return {
     monday, end,
     weight: { avg: w.avg, n: w.n, change: w.avg != null && wPrev.avg != null ? w.avg - wPrev.avg : null },
-    kcal: { avg: avgOf(kcals), n: logged.length, goal: avgOf(goalK), protein: avgOf(prot) },
+    kcal: { avg: avgOf(kcals), n: logged.length, est: logged.filter((d) => dayOf(d).est).length, goal: avgOf(goalK), protein: avgOf(prot) },
     steps: { avg: avgOf(stepDays.map((d) => dayOf(d).steps)), n: stepDays.length, hit: stepGoal ? stepDays.filter((d) => dayOf(d).steps >= stepGoal).length : null },
     sleep: { avg: avgOf(sleeps), n: sleeps.length },
     strength: { sessions: strength, sets: vol.sets },
@@ -601,7 +608,7 @@ export function periodReport(from, to) {
     const steps = day.steps ?? null;
     const sleep = day.sleep ?? null;
     if (!food && steps == null && sleep == null && weight == null && !workouts.length && !activities.length && !measures) continue;
-    days.push({ d, food, goals: food ? goalsFor(d) : null, entries: day.entries, steps, sleep, weight, workouts, activities, measures });
+    days.push({ d, food, est: !!(food && day.est), goals: food ? goalsFor(d) : null, entries: day.entries, steps, sleep, weight, workouts, activities, measures });
   }
   const logged = days.filter((x) => x.food);
   const weights = days.filter((x) => x.weight != null);
@@ -620,7 +627,7 @@ export function periodReport(from, to) {
   const acts = days.flatMap((x) => x.activities);
   return {
     from, to, n, days,
-    kcal: { n: logged.length, avg: avgOf(logged.map((x) => x.food.kcal)), goal: avgOf(logged.map((x) => x.goals.kcal).filter((v) => v != null)),
+    kcal: { n: logged.length, est: logged.filter((x) => x.est).length, avg: avgOf(logged.map((x) => x.food.kcal)), goal: avgOf(logged.map((x) => x.goals.kcal).filter((v) => v != null)),
       p: avgOf(logged.map((x) => x.food.p)), c: avgOf(logged.map((x) => x.food.c)), f: avgOf(logged.map((x) => x.food.f)) },
     weight: { n: weights.length, avg: avgW(weights), first: weights[0] || null, last: weights[weights.length - 1] || null, trend },
     steps: { n: stepDays.length, avg: avgOf(stepDays.map((x) => x.steps)), hit: stepGoal ? stepDays.filter((x) => x.steps >= stepGoal).length : null },

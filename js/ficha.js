@@ -67,7 +67,7 @@ function resumen() {
     <section class="card">
       <div class="card-head"><h2>Esta semana</h2><span class="muted">${dateShort(mon)} – ${dateShort(addDays(mon, 6))}</span></div>
       <div class="rep">
-        ${repLine('Días apuntados', `${r.kcal.n} de ${sofar}`)}
+        ${repLine('Días apuntados', `${r.kcal.n} de ${sofar}`, r.kcal.est ? `${r.kcal.est} ${r.kcal.est === 1 ? 'estimado' : 'estimados'}` : '')}
         ${repLine('Calorías', r.kcal.n ? `${fmt(r.kcal.avg)} kcal` : '–', r.kcal.n ? `media${r.kcal.goal ? ` · objetivo ${fmt(r.kcal.goal)}` : ''}` : '')}
         ${r.kcal.n ? repLine('Proteínas', `${fmt(r.kcal.protein)} g`, `media${g.p != null ? ` · objetivo ${fmt(g.p)} g` : ''}`) : ''}
         ${repLine('Peso', r.weight.avg != null ? `${fmt(r.weight.avg, 1)} kg` : '–', r.weight.avg != null ? `media de ${plural(r.weight.n, 'pesada', 'pesadas')}${r.weight.change != null ? ` · ${signed(r.weight.change)} kg frente a la anterior` : ''}` : 'sin pesadas')}
@@ -122,6 +122,7 @@ function diario() {
       }).join('')}
     </div>
     <section class="card fc-day">
+      ${day.est && day.entries.length ? '<p class="hint"><b>Estimado</b> · el cliente copió las comidas de otro día.</p>' : ''}
       <div class="fc-macros">
         <div><span class="stat-l">Calorías</span><span class="stat-v">${of(t.kcal, g.kcal)}</span></div>
         <div><span class="stat-l">Proteínas</span><span class="stat-v">${of(t.p, g.p, ' g')}</span></div>
@@ -371,6 +372,7 @@ SHEETS['fc-workout'] = {
         <h3 class="list-title">Ejercicios</h3>
         <ul class="fc-exs">${w.exercises.map((we) => `<li>
           <b>${esc(exName(we))}</b>
+          ${we.note ? `<span class="muted">Nota: ${esc(we.note)}</span>` : ''}
           <span>${we.sets.map((x) => `<span class="fc-set${x.t === 'w' ? ' warm' : ''}${isSeg(x) ? ' seg' : ''}${x.t === 'w' || isEffective(x) ? '' : ' undone'}">${x.t === 'w' ? 'C ' : isSeg(x) ? `↳ ${SEG_LABEL[x.t]} ` : ''}${esc(setText(x))}${x.rir != null ? ` <small>RIR ${esc(x.rir)}</small>` : ''}</span>`).join('')}</span>
         </li>`).join('')}</ul>
         <p class="hint">C = serie de calentamiento. DS = bajada de un dropset y RP = bloque de un rest-pause, de la serie anterior. Las series tachadas no se marcaron como hechas.</p>`;

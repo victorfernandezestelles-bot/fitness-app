@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.26.0';
+export const APP_VERSION = '0.27.0';
 
 /* ---------- utilidades ---------- */
 
@@ -9,13 +9,13 @@ export const plain = (s) => String(s ?? '').replace(/[<>"]/g, '');
 // Limpia datos que no ha creado esta app en este momento (una copia restaurada, la ficha de un cliente, una plantilla
 // del entrenador): solo los campos de texto libre conservan cualquier carácter, y esos siempre se pintan con esc()
 const FREE_TEXT = new Set(['name', 'brand', 'note', 'notes']);
-const FREE_MAPS = new Set(['exNotes']);
+const FREE_MAPS = new Set(['exNotes', 'gymNotes']); // notas: { ejercicio: texto } y { gimnasio: { ejercicio: texto } }
 export function cleanData(v, key = '', free = false) {
   if (typeof v === 'string') return free || FREE_TEXT.has(key) ? v : plain(v);
   if (Array.isArray(v)) return v.map((x) => cleanData(x, key, free));
   if (v && typeof v === 'object') {
     const out = {};
-    for (const [k, x] of Object.entries(v)) { if (k !== '__proto__') out[plain(k)] = cleanData(x, k, FREE_MAPS.has(key)); }
+    for (const [k, x] of Object.entries(v)) { if (k !== '__proto__') out[plain(k)] = cleanData(x, k, free || FREE_MAPS.has(key)); }
     return out;
   }
   return v;
