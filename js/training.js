@@ -36,6 +36,24 @@ export function newWorkout(fromRoutine) {
   return w;
 }
 
+// Copia un entreno como uno nuevo en curso: mismos ejercicios, superseries y número de series
+// (calentamientos incluidos), con las series vacías para apuntar las de hoy. Sin notas ni bajadas.
+export function copyWorkout(src) {
+  const w = newWorkout(null);
+  w.name = src.name || 'Entrenamiento';
+  if (src.routineId && S.routines[src.routineId]) w.routineId = src.routineId;
+  const g = gymOf(src);
+  if (g && gymList().some((x) => x.id === g)) { w.gym = g; w.gymName = gymName(g); }
+  w.exercises = src.exercises.map((we) => {
+    const main = (we.sets || []).filter((st) => !isSeg(st));
+    const out = { exId: we.exId, name: getEx(we.exId)?.name || we.name || '', sets: (main.length ? main : [{}]).map((st) => ({ ...emptySet(), t: st.t === 'w' ? 'w' : 'n' })) };
+    if (we.ss) out.ss = we.ss;
+    return out;
+  });
+  saveWorkout(w.id);
+  return w;
+}
+
 export function viewEntreno() {
   if (!S.ui.week) S.ui.week = mondayOf(today());
   const monday = S.ui.week;
@@ -60,7 +78,11 @@ export function viewEntreno() {
       </button>`;
     }).join('')}`).join('');
 
-  const recent = workoutsSorted();
+  // Filtro por gimnasio en «Últimos entrenamientos» (solo si se ha entrenado en más de uno)
+  const usedGyms = gymsUsed();
+  if (S.ui.wgym != null && !usedGyms.some((g) => g.id === S.ui.wgym)) S.ui.wgym = null;
+  const allRecent = workoutsSorted();
+  const recent = S.ui.wgym == null ? allRecent : allRecent.filter((w) => gymOf(w) === S.ui.wgym);
   const wtab = S.ui.wtab === 'cardio' ? 'cardio' : 'fuerza';
   const head = `
   <header class="page-head">
@@ -103,13 +125,17 @@ export function viewEntreno() {
   <section class="card">
     <div class="card-head">
       <h2>Últimos entrenamientos</h2>
-      ${recent.length ? `<div class="segmented small" role="tablist" aria-label="Vista">
+      ${allRecent.length ? `<div class="segmented small" role="tablist" aria-label="Vista">
         <button type="button" role="tab" aria-selected="${S.ui.wview !== 'list'}" data-act="wview" data-v="grid">Mapa</button>
         <button type="button" role="tab" aria-selected="${S.ui.wview === 'list'}" data-act="wview" data-v="list">Lista</button>
       </div>` : ''}
     </div>
+    ${usedGyms.length > 1 ? `<div class="chips scroll wk-gym-filter" role="group" aria-label="Gimnasio">
+      <button type="button" class="chip${S.ui.wgym == null ? ' on' : ''}" data-act="wgym" data-v="" aria-pressed="${S.ui.wgym == null}">Todos</button>
+      ${usedGyms.map((g) => `<button type="button" class="chip${S.ui.wgym === g.id ? ' on' : ''}" data-act="wgym" data-v="${esc(g.id)}" data-none="${g.id ? '' : '1'}" aria-pressed="${S.ui.wgym === g.id}">${esc(g.name)}</button>`).join('')}
+    </div>` : ''}
     ${recent.length ? (S.ui.wview === 'list' ? (() => {
-      const multiGym = gymsUsed().length > 1;
+      const multiGym = usedGyms.length > 1 && S.ui.wgym == null;
       const pl = pageList('workouts', recent, 10, (w) => {
         const st = workoutStats(w);
         return `<li><button type="button" class="row" data-act="open-workout" data-id="${w.id}">
@@ -132,7 +158,7 @@ export function viewEntreno() {
         </button></li>`;
       });
       return `<ul class="wk-grid">${pl.html}</ul>${pl.more}`;
-    })()) : '<p class="empty">Aún no hay entrenamientos. Empieza uno vacío o crea una rutina con tus ejercicios habituales.</p>'}
+    })()) : allRecent.length ? '<p class="empty">No hay entrenamientos en este gimnasio.</p>' : '<p class="empty">Aún no hay entrenamientos. Empieza uno vacío o crea una rutina con tus ejercicios habituales.</p>'}
   </section>`;
 }
 
@@ -259,6 +285,7 @@ SHEETS.workout = {
       <div class="sheet-actions">
         <button type="button" class="btn danger ghost" data-act="wk-del">Borrar</button>
         ${w.exercises.length && !w.routineId ? '<button type="button" class="btn ghost" data-act="wk-to-routine">Crear rutina</button>' : ''}
+        ${w.end && w.exercises.length ? '<button type="button" class="btn ghost" data-act="wk-copy">Copiar</button>' : ''}
         <button type="button" class="btn primary" data-act="wk-finish">${w.end ? 'Hecho' : 'Terminar'}</button>
       </div>`;
   },
@@ -1224,6 +1251,23 @@ ACTIONS['set-del'] = multi_set_type;
 
 Object.assign(ACTIONS, {
   'wview': (el) => { S.ui.wview = el.dataset.v; render(); },
+  'wgym': (el) => { S.ui.wgym = el.dataset.v || el.dataset.none ? el.dataset.v : null; render(); },
+  'wk-copy': (el, top) => {
+    const src = S.workouts[top.id];
+    if (!src) return;
+    const running = workoutsSorted().find((x) => !x.end);
+    if (running) {
+      replaceTop({ type: 'workout', id: running.id });
+      render();
+      toast('Ya tienes un entrenamiento en curso: termínalo antes de empezar otro.');
+      return;
+    }
+    const w = copyWorkout(src);
+    S.ui.tab = 'entreno';
+    replaceTop({ type: 'workout', id: w.id });
+    render();
+    toast(`Copiado: ${w.exercises.length} ${w.exercises.length === 1 ? 'ejercicio' : 'ejercicios'}. Apunta las series de hoy.`);
+  },
   'wk-summary-open': (el, top) => replaceTop({ type: 'workout', id: top.id }),
   // Botones − / +: kilos según el incremento del ejercicio y repeticiones de 1 en 1
   'step': (el, top) => {
