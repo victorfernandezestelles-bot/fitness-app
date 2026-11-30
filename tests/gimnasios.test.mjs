@@ -67,3 +67,17 @@ test('las notas fijas por gimnasio conservan cualquier carácter al restaurar un
   assert.equal(out.gymNotes.g1.jalon, 'asiento "4" <alto>');
   assert.equal(out.theme, 'x');
 });
+
+test('un ejercicio de un gimnasio solo sale en ese gimnasio', () => {
+  load();
+  const maq = { id: 'u-maq', name: 'Pull-down', primary: ['back'], secondary: [], gyms: ['g2'] };
+  const libre = { id: 'u-lib', name: 'Dominadas', primary: ['back'], secondary: [] };
+  assert.equal(D.exInGym(maq, 'g2'), true);
+  assert.equal(D.exInGym(maq, 'g1'), false);
+  assert.equal(D.exInGym(maq, ''), true);
+  assert.equal(D.exInGym(libre, 'g1'), true);
+  // Si se quita el gimnasio de la lista, vuelve a salir en todos
+  S.settings.gyms = [{ id: 'g1', name: 'Mandor' }];
+  assert.deepEqual(D.exGyms(maq), []);
+  assert.equal(D.exInGym(maq, 'g1'), true);
+});

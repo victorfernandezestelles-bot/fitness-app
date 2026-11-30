@@ -345,6 +345,16 @@ export function fixedNote(exId, gym) {
 }
 
 // Gimnasio para un entreno nuevo: el del último entreno, si sigue en la lista; si no, el primero de la lista
+// Gimnasios de un ejercicio (máquinas que solo hay allí). Vacío = sale en todos.
+// Si se quita un gimnasio de la lista, el ejercicio vuelve a salir en todos.
+export function exGyms(ex) {
+  const ids = Array.isArray(ex?.gyms) ? ex.gyms : [];
+  const list = gymList();
+  return ids.filter((id) => list.some((g) => g.id === id));
+}
+// ¿Sale este ejercicio al añadir en un entreno de ese gimnasio? (sin gimnasio elegido salen todos)
+export const exInGym = (ex, gym) => { const gs = exGyms(ex); return !gym || !gs.length || gs.includes(gym); };
+
 export function currentGym() {
   const list = gymList();
   if (!list.length) return '';

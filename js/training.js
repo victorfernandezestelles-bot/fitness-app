@@ -3,7 +3,7 @@ import { TEMPLATES } from './templates.js';
 import { bodyPair, bodySVG, dominantView, musclesLabel } from './bodymap.js';
 import { $, addDays, clockLabel, csvNum, csvText, dateShort, dayLabel, deliverCsv, durLabel, esc, fmt, inputVal, norm, num, parseISO, plural, restLabel, today, uid } from './util.js';
 import { S, saveExercises, saveRoutines, saveSettings, saveWorkout } from './state.js';
-import { SEG_LABEL, allExercises, currentGym, emptySet, exCfg, exName, exerciseHistory, fixedNote, getEx, gymList, gymName, gymOf, gymsUsed, isEffective, isSeg, lastPerformance, mondayOf, musclesText, nextInRotation, setText, setsText, suggestion, weekLevels, weekVolume, workoutDuration, workoutLevels, workoutStats, workoutVolume, workoutsSorted } from './derived.js';
+import { SEG_LABEL, allExercises, currentGym, emptySet, exCfg, exGyms, exInGym, exName, exerciseHistory, fixedNote, getEx, gymList, gymName, gymOf, gymsUsed, isEffective, isSeg, lastPerformance, mondayOf, musclesText, nextInRotation, setText, setsText, suggestion, weekLevels, weekVolume, workoutDuration, workoutLevels, workoutStats, workoutVolume, workoutsSorted } from './derived.js';
 import { ACTIONS, CHANGES, FORMS, HOOKS, INPUTS, SHEETS, VIEWS, closeSheets, pageList, popSheet, popTo, pushSheet, render, renderSheets, replaceTop, toast, undoable } from './ui.js';
 import { bar } from './food.js';
 import { drawSeries } from './progress.js';
@@ -434,10 +434,15 @@ export function fillExList(s) {
   const el = $('#ex-list');
   if (!el) return;
   const words = norm(s.q || '').split(/\s+/).filter(Boolean);
-  const list = allExercises().filter((e) => words.every((w) => norm(e.name).includes(w)) && (!s.muscle || e.primary.includes(s.muscle) || e.secondary.includes(s.muscle)));
+  // En un entreno con gimnasio: las máquinas de otros gimnasios no salen y las de este van primero
+  const w = s.target?.type === 'workout' ? S.workouts[s.target.id] : null;
+  const gym = w ? gymOf(w) : '';
+  let list = allExercises().filter((e) => words.every((w) => norm(e.name).includes(w)) && (!s.muscle || e.primary.includes(s.muscle) || e.secondary.includes(s.muscle)) && exInGym(e, gym));
+  if (gym) list = [...list.filter((e) => exGyms(e).length), ...list.filter((e) => !exGyms(e).length)];
+  const where = (e) => { const gs = exGyms(e); return gs.length ? ` · solo en ${gs.map(gymName).join(', ')}` : ''; };
   el.innerHTML = list.length ? `<ul class="list">${list.map((e) => `<li><button type="button" class="row" data-act="${s.mode === 'library' ? 'ex-history' : 'ex-pick'}" data-id="${esc(e.id)}">
       <span class="row-main">${esc(e.name)}${e.builtin === false || !EXERCISES_BY_ID[e.id] ? ' <em class="tag">propio</em>' : ''}</span>
-      <span class="row-sub">${esc(musclesText(e))}</span>
+      <span class="row-sub">${esc(musclesText(e) + where(e))}</span>
     </button></li>`).join('')}</ul>` : '<p class="empty">Ningún ejercicio coincide. Puedes crearlo.</p>';
 }
 
@@ -502,6 +507,7 @@ SHEETS['ex-edit'] = {
   title: (s) => (s.isNew ? 'Nuevo ejercicio' : 'Músculos del ejercicio'),
   render: (s) => {
     const d = s.draft;
+    d.gyms = exGyms(d);
     const chips = (role) => MUSCLES.map((m) => {
       const on = d[role].includes(m.k);
       return `<button type="button" class="chip${on ? ' on' : ''}" data-act="ex-muscle" data-role="${role}" data-m="${m.k}" aria-pressed="${on}">${m.l}</button>`;
@@ -511,6 +517,10 @@ SHEETS['ex-edit'] = {
       <label class="field"><span>Nombre</span><input id="exf-name" type="text" value="${esc(d.name)}" placeholder="p. ej. Press inclinado en Smith" autocomplete="off" data-input="exf-name"></label>
       <div class="field"><span>Músculos principales <small>(cuentan 1 serie)</small></span><div class="chips">${chips('primary')}</div></div>
       <div class="field"><span>Músculos secundarios <small>(cuentan media serie)</small></span><div class="chips">${chips('secondary')}</div></div>
+      ${gymList().length ? `<div class="field"><span>Dónde está <small>(para máquinas que solo hay en un gimnasio)</small></span><div class="chips">
+        <button type="button" class="chip${d.gyms.length ? '' : ' on'}" data-act="exf-gym" data-v="" aria-pressed="${!d.gyms.length}">Todos los gimnasios</button>
+        ${gymList().map((g) => `<button type="button" class="chip${d.gyms.includes(g.id) ? ' on' : ''}" data-act="exf-gym" data-v="${esc(g.id)}" aria-pressed="${d.gyms.includes(g.id)}">${esc(g.name)}</button>`).join('')}
+      </div>${d.gyms.length ? `<p class="hint">Solo saldrá al añadir ejercicios en los entrenos de ${esc(d.gyms.map(gymName).join(' y '))}.</p>` : ''}</div>` : ''}
       <div class="sheet-actions">
         ${!s.isNew && !isBuiltin ? '<button type="button" class="btn danger ghost" data-act="ex-del">Borrar</button>' : ''}
         ${!s.isNew && isBuiltin && S.exercises[d.id] ? '<button type="button" class="btn ghost" data-act="ex-reset">Restablecer</button>' : ''}
@@ -727,9 +737,10 @@ Object.assign(ACTIONS, {
     const g = gymList().find((x) => x.id === top.id);
     if (!g) return;
     const n = Object.values(S.workouts).filter((w) => gymOf(w) === g.id).length;
+    const nx = Object.values(S.exercises).filter((e) => { const gs = exGyms(e); return gs.length === 1 && gs[0] === g.id; }).length;
     replaceTop({
       type: 'confirm', title: 'Quitar gimnasio', ok: 'Quitar', danger: true,
-      text: `«${g.name}» dejará de salir al empezar un entreno.${n ? ` Tus ${plural(n, 'entreno', 'entrenos')} de allí no se borran y siguen con su historial.` : ''}`,
+      text: `«${g.name}» dejará de salir al empezar un entreno.${n ? ` Tus ${plural(n, 'entreno', 'entrenos')} de allí no se borran y siguen con su historial.` : ''}${nx ? ` ${nx === 1 ? 'El ejercicio que solo estaba allí saldrá' : `Los ${nx} ejercicios que solo estaban allí saldrán`} en todos los gimnasios.` : ''}`,
       onOk: () => { S.settings.gyms = gymList().filter((x) => x.id !== g.id); saveSettings(); closeSheets(); render(); toast('Gimnasio quitado'); },
     });
   },
@@ -1090,12 +1101,22 @@ Object.assign(ACTIONS, {
       if (!d.name) { toast('Ponle un nombre al ejercicio.'); return; }
       if (!d.primary.length) { toast('Elige al menos un músculo principal.'); return; }
       S.exercises[d.id] = { id: d.id, name: d.name, primary: d.primary, secondary: d.secondary, builtin: !!EXERCISES_BY_ID[d.id] };
+      const gyms = exGyms(d);
+      if (gyms.length) S.exercises[d.id].gyms = gyms;
       saveExercises();
       toast('Ejercicio guardado');
       if (top.then && top.thenMode === 'replace') replaceExercise(top.then, top.thenIdx, d.id);
       else if (top.then) addExerciseTo(top.then, d.id);
       else popSheet();
       return;
+  },
+  'exf-gym': (el, top) => {
+    const d = top.draft;
+    d.name = $('#exf-name')?.value ?? d.name;
+    const v = el.dataset.v;
+    if (!v) d.gyms = [];
+    else d.gyms = d.gyms.includes(v) ? d.gyms.filter((x) => x !== v) : [...d.gyms, v];
+    renderSheets();
   },
   'ex-reset': async (el, top, act) => {
       delete S.exercises[top.draft.id]; saveExercises(); popSheet(); toast('Músculos restablecidos');
