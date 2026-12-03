@@ -1,7 +1,7 @@
-import { $, addDays, dateLong, dateShort, fmt, inputVal, niceStep, num, parseISO, plural, today } from './util.js';
+import { $, addDays, cap, dateLong, dateShort, durLabel, esc, fmt, inputVal, niceStep, num, parseISO, plural, signed, today } from './util.js';
 import { S, saveMeasures, saveSettings, saveWeights } from './state.js';
-import { KCAL_PER_KG, MEASURES, MEASURE_BY_K, dataEnergy, dayOf, formulaEnergy, latestMeasure, latestWeight, measureSeries, mondayOf, navyBodyFat, weeklyWeights, weightSeries } from './derived.js';
-import { ACTIONS, CHANGES, FORMS, HOOKS, SHEETS, VIEWS, chartTooltip, closeSheets, pageList, pushSheet, render, toast, undoable } from './ui.js';
+import { KCAL_PER_KG, MEASURES, MEASURE_BY_K, addMonths, dataEnergy, dayOf, formulaEnergy, gymName, gymOf, latestMeasure, latestWeight, measureSeries, mondayOf, monthOf, monthReport, navyBodyFat, weeklyWeights, weightSeries, workoutDuration } from './derived.js';
+import { ACTIONS, CHANGES, FORMS, HOOKS, SHEETS, VIEWS, chartTooltip, closeSheets, pageList, pushSheet, render, renderSheets, repLine, toast, undoable } from './ui.js';
 import { reportCard } from './report.js';
 import { fillPhotoCard, photoCard } from './photos.js';
 import { drawExProgress, exProgressCard } from './exprogress.js';
@@ -45,6 +45,8 @@ export function viewProgreso() {
   </header>
 
   ${reportCard()}
+
+  ${monthCard()}
 
   <section class="card">
     <div class="card-head">
@@ -495,6 +497,96 @@ Object.assign(ACTIONS, {
 });
 
 /* ---------- registro de vista, cambios y formularios ---------- */
+
+/* ---------- registro mensual ---------- */
+
+const monthLabel = (ym) => cap(new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' }).format(parseISO(`${ym}-01`)));
+const dayNum = (d) => String(Number(d.slice(8)));
+const shortMonth = (d) => new Intl.DateTimeFormat('es-ES', { month: 'short' }).format(parseISO(d)).replace('.', '');
+const weekLabel = (w) => (w.from === w.to ? `${dayNum(w.from)} ${shortMonth(w.from)}` : `${dayNum(w.from)}–${dayNum(w.to)} ${shortMonth(w.to)}`);
+const minutesText = (min) => (min >= 60 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}` : `${min} min`);
+
+function monthCard() {
+  const ym = monthOf(today());
+  const r = monthReport(ym);
+  const bits = [
+    r.workouts.n ? plural(r.workouts.n, 'entrenamiento', 'entrenamientos') : '',
+    r.steps.n ? `${fmt(r.steps.total)} pasos` : '',
+    r.weight.change != null ? `${signed(r.weight.change, 1)} kg` : '',
+  ].filter(Boolean);
+  return `
+  <section class="card">
+    <div class="card-head"><h2>Registro mensual</h2><span class="muted">${monthLabel(ym)}</span></div>
+    <p class="muted">${bits.length ? bits.join(' · ') : 'Este mes aún no hay datos apuntados.'}</p>
+    <button type="button" class="btn ghost wide top-gap" data-act="month-open">Ver el registro del mes</button>
+  </section>`;
+}
+
+SHEETS.month = {
+  title: () => 'Registro mensual',
+  render: (s) => {
+    const r = monthReport(s.ym);
+    const isCurrent = s.ym >= monthOf(today());
+    const empty = '<p class="muted">Sin datos este mes.</p>';
+    const st = r.steps;
+    const multiGym = r.workouts.gyms.length > 1;
+    const stepsHTML = st.n ? `
+      ${repLine('Pasos en total', fmt(st.total))}
+      ${repLine('Media al día', fmt(st.avg), `${st.n} de ${r.days} días apuntados`)}
+      ${st.goal ? repLine('Días con el objetivo', `${st.hit} de ${st.n}`, `Objetivo: ${fmt(st.goal)} pasos`) : ''}
+      ${st.best ? repLine('Mejor día', fmt(st.best.v), cap(dateLong(st.best.d))) : ''}
+      <div class="table-wrap"><table class="nut-table compact month-table">
+        <caption class="sr-only">Pasos por semana</caption>
+        <thead><tr><th scope="col">Semana</th><th scope="col">Total</th><th scope="col">Media al día</th></tr></thead>
+        <tbody>${st.weeks.map((w) => `<tr><th scope="row">${weekLabel(w)}</th><td>${w.n ? fmt(w.total) : '—'}</td><td>${w.n ? fmt(w.total / w.n) : '—'}</td></tr>`).join('')}</tbody>
+      </table></div>` : empty;
+    const setsHTML = r.sets.total ? `
+      ${repLine('Series hechas', fmt(r.sets.total), 'Sin calentamientos')}
+      <div class="table-wrap"><table class="nut-table compact month-table">
+        <caption class="sr-only">Series por músculo</caption>
+        <thead><tr><th scope="col">Músculo</th><th scope="col">Directas</th><th scope="col">Indirectas</th><th scope="col">Por semana</th></tr></thead>
+        <tbody>${r.sets.muscles.map((m) => `<tr><th scope="row">${m.l}</th><td>${m.d ? fmt(m.d, 1) : '—'}</td><td>${m.i ? fmt(m.i, 1) : '—'}</td><td>${fmt(m.wk, 1)}</td></tr>`).join('')}</tbody>
+      </table></div>
+      <p class="hint">Directas: el músculo es el principal del ejercicio. Indirectas: es secundario. «Por semana» es la media semanal contada como en Entreno (cada indirecta vale media serie y el agarre, un cuarto), para compararla con la zona de 10–20.</p>` : empty;
+    const wkHTML = r.workouts.n ? `
+      ${repLine('Entrenamientos', String(r.workouts.n), r.workouts.minutes ? `${minutesText(r.workouts.minutes)} en total` : '')}
+      ${multiGym ? repLine('Por gimnasio', '', r.workouts.gyms.map((g) => `${esc(gymName(g.id))}: ${g.n}`).join(' · ')) : ''}
+      <ul class="list top-gap">${r.workouts.list.map((w) => {
+        const dur = workoutDuration(w);
+        return `<li><button type="button" class="row" data-act="open-workout" data-id="${esc(w.id)}">
+          <span class="row-main">${esc(w.name || 'Entrenamiento')}</span>
+          <span class="row-sub">${cap(dateLong(w.date))}${multiGym ? ` · ${esc(gymName(gymOf(w)))}` : ''}${dur != null ? ` · ${durLabel(dur)}` : ''}</span>
+        </button></li>`;
+      }).join('')}</ul>` : empty;
+    const wt = r.weight;
+    const wHTML = wt.n ? `
+      ${wt.n >= 2 ? '<div id="month-weight" class="chart"></div>' : ''}
+      ${repLine('Al principio del mes', `${fmt(wt.start, 1)} kg`, 'Media de 7 días')}
+      ${wt.n >= 2 ? repLine('Al final del mes', `${fmt(wt.end, 1)} kg`, 'Media de 7 días') : ''}
+      ${wt.change != null ? repLine('Cambio', `${signed(wt.change, 1)} kg`) : ''}
+      ${repLine('Mínimo y máximo', `${fmt(wt.min, 1)} – ${fmt(wt.max, 1)} kg`, plural(wt.n, 'pesaje', 'pesajes'))}
+      ${wt.n < 4 ? '<p class="hint">Con pocos pesajes el cambio es poco fiable.</p>' : ''}` : empty;
+    return `
+      <div class="month-nav">
+        <button type="button" class="btn ghost" data-act="month-prev" aria-label="Mes anterior">‹</button>
+        <strong>${monthLabel(s.ym)}</strong>
+        <button type="button" class="btn ghost" data-act="month-next" aria-label="Mes siguiente" ${isCurrent ? 'disabled' : ''}>›</button>
+      </div>
+      ${r.running ? `<p class="hint">Mes en curso: datos hasta hoy (${r.days} de ${Number(r.last.slice(8))} días).</p>` : ''}
+      <h3 class="month-h">Pasos</h3>${stepsHTML}
+      <h3 class="month-h">Series</h3>${setsHTML}
+      <h3 class="month-h">Entrenamientos</h3>${wkHTML}
+      <h3 class="month-h">Peso</h3>${wHTML}`;
+  },
+  mount: (s) => {
+    const r = monthReport(s.ym);
+    drawSeries($('#month-weight'), r.weight.pts.map((p) => ({ d: p.d, v: p.w })), 'kg', 1, { label: 'Peso del mes en kg' });
+  },
+};
+
+ACTIONS['month-open'] = () => pushSheet({ type: 'month', ym: monthOf(today()) });
+ACTIONS['month-prev'] = (el, top) => { if (top) { top.ym = addMonths(top.ym, -1); renderSheets(); } };
+ACTIONS['month-next'] = (el, top) => { if (top && top.ym < monthOf(today())) { top.ym = addMonths(top.ym, 1); renderSheets(); } };
 
 VIEWS.progreso = { html: viewProgreso, after: () => { drawCharts(); drawExProgress('me'); fillPhotoCard(); } };
 HOOKS.resize.push(() => { if (S.ui.tab === 'progreso' && !S.sheets.length) drawCharts(); });

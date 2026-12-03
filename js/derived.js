@@ -1,6 +1,6 @@
 import { BASICS, BASICS_BY_ID, mult, scale, sumNut } from './nutrients.js';
 import { EXERCISES, EXERCISES_BY_ID, GRIP_FACTOR, MUSCLES, MUSCLE_NAME, defaultCfg, e1rm } from './exercises.js';
-import { $, addDays, fmt, localDay, norm, parseISO, today } from './util.js';
+import { $, addDays, fmt, isDate, localDay, norm, parseISO, today } from './util.js';
 import { S } from './state.js';
 
 /* ---------- datos derivados ---------- */
@@ -592,6 +592,92 @@ export function weekReport(monday) {
 /* ---------- informe por periodo ---------- */
 
 // Todas las fechas entre dos días, ambos incluidos
+/* ---------- registro mensual ----------
+   Mes natural (1 al último día). Pasos por semanas de lunes a domingo recortadas al mes; series por músculo
+   en directas (el músculo es principal) e indirectas (es secundario), y la media por semana como en Entreno
+   (indirectas media serie, agarre un cuarto); entrenos y evolución del peso. */
+export const monthOf = (d) => d.slice(0, 7);
+export const monthStart = (ym) => `${ym}-01`;
+export function monthEnd(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+}
+export function addMonths(ym, n) {
+  const [y, m] = ym.split('-').map(Number);
+  const t = y * 12 + (m - 1) + n;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+}
+
+export function monthReport(ym) {
+  const from = monthStart(ym);
+  const last = monthEnd(ym);
+  const t = today();
+  const to = last < t ? last : t; // el mes en curso, hasta hoy
+  const running = from <= t && t < last;
+  const dates = to >= from ? datesBetween(from, to) : [];
+
+  // Pasos
+  const stepGoal = S.settings.goals.steps;
+  const stepOf = (d) => { const v = dayOf(d).steps; return v != null && Number.isFinite(Number(v)) ? Number(v) : null; };
+  const stepDays = dates.filter((d) => stepOf(d) != null);
+  const weeks = [];
+  for (const d of dates) {
+    const mon = mondayOf(d);
+    let wk = weeks[weeks.length - 1];
+    if (!wk || wk.mon !== mon) { wk = { mon, from: d, to: d, total: 0, n: 0 }; weeks.push(wk); }
+    wk.to = d;
+    const v = stepOf(d);
+    if (v != null) { wk.total += v; wk.n++; }
+  }
+  const stepTotal = stepDays.reduce((a, d) => a + stepOf(d), 0);
+  const bestDay = stepDays.reduce((b, d) => (b == null || stepOf(d) > stepOf(b) ? d : b), null);
+
+  // Series y entrenos
+  const direct = Object.fromEntries(MUSCLES.map((m) => [m.k, 0]));
+  const indirect = Object.fromEntries(MUSCLES.map((m) => [m.k, 0]));
+  const workouts = Object.values(S.workouts).filter((w) => w.date >= from && w.date <= to)
+    .sort((a, b) => a.date.localeCompare(b.date) || String(a.start || '').localeCompare(String(b.start || '')));
+  for (const w of workouts) {
+    for (const we of w.exercises) {
+      const ex = getEx(we.exId);
+      const n = setLoad(we.sets);
+      if (!ex || !n) continue;
+      for (const m of ex.primary) if (KNOWN_MUSCLE.has(m)) direct[m] += n;
+      for (const m of ex.secondary) if (KNOWN_MUSCLE.has(m)) indirect[m] += n;
+    }
+  }
+  const vol = periodVolume(from, to);
+  const nDays = dates.length || 1;
+  const muscles = MUSCLES.map((m) => ({ k: m.k, l: m.l, d: direct[m.k], i: indirect[m.k], wk: (vol.vol[m.k] * 7) / nDays }))
+    .filter((x) => x.d > 0 || x.i > 0 || x.wk > 0).sort((a, b) => b.wk - a.wk);
+  const durs = workouts.map(workoutDuration).filter((x) => x != null);
+  const gyms = new Map();
+  for (const w of workouts) { const g = gymOf(w); gyms.set(g, (gyms.get(g) || 0) + 1); }
+
+  // Peso: media de 7 días al primer y al último pesaje del mes
+  const allW = Object.keys(S.weights).filter((d) => isDate(d) && Number.isFinite(Number(S.weights[d]))).sort();
+  const avg7 = (d) => { const win = allW.filter((x) => x <= d && x > addDays(d, -7)); return win.reduce((a, x) => a + Number(S.weights[x]), 0) / win.length; };
+  const wDays = allW.filter((d) => d >= from && d <= to);
+  const pts = wDays.map((d) => ({ d, w: Number(S.weights[d]), avg: avg7(d) }));
+  const wv = pts.map((x) => x.w);
+  const weight = {
+    n: pts.length, pts,
+    start: pts.length ? pts[0].avg : null, end: pts.length ? pts[pts.length - 1].avg : null,
+    change: pts.length >= 2 ? pts[pts.length - 1].avg - pts[0].avg : null,
+    min: wv.length ? Math.min(...wv) : null, max: wv.length ? Math.max(...wv) : null,
+  };
+
+  return {
+    ym, from, to, last, running, days: dates.length,
+    steps: { total: stepTotal, n: stepDays.length, avg: stepDays.length ? stepTotal / stepDays.length : null, goal: stepGoal || null,
+      hit: stepGoal ? stepDays.filter((d) => stepOf(d) >= stepGoal).length : null, best: bestDay ? { d: bestDay, v: stepOf(bestDay) } : null, weeks },
+    sets: { total: vol.sets, muscles },
+    workouts: { n: workouts.length, list: workouts, minutes: Math.round(durs.reduce((a, b) => a + b, 0) / 60000),
+      gyms: [...gyms.entries()].map(([id, n]) => ({ id, n })).sort((a, b) => b.n - a.n) },
+    weight,
+  };
+}
+
 export function datesBetween(from, to) {
   const out = [];
   for (let d = from; d <= to && out.length < 400; d = addDays(d, 1)) out.push(d);

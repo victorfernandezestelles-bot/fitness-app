@@ -1160,3 +1160,12 @@ body.sheet-open .tabbar { -webkit-backdrop-filter: none; backdrop-filter: none; 
 .wk-gym .chips { margin-top: 6px; }
 /* Las notas del ejercicio se tocan para cambiarlas */
 button.wk-note { display: block; width: 100%; text-align: left; border: 0; color: var(--ink); font: inherit; font-size: var(--step--1); min-height: 36px; cursor: pointer; }
+
+/* ---------- registro mensual ---------- */
+.month-nav { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; text-align: center; }
+.month-nav .btn { min-height: 44px; padding: 0; font-size: var(--step-1); }
+.month-nav strong { font-size: var(--step-1); }
+.month-h { margin: 22px 0 6px; }
+.month-table th[scope="row"] { white-space: nowrap; }
+.month-table td { font-variant-numeric: tabular-nums; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
