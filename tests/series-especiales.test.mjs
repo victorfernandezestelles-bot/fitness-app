@@ -49,9 +49,19 @@ test('ejemplo de jalón: dorsal 1,75, bíceps ~0,9 y antebrazo por el agarre', (
   assert.match(musclesText(getEx('x-jalon-pecho')), /agarre: antebrazo/);
 });
 
-test('el agarre no se suma donde el antebrazo ya cuenta (dominadas)', () => {
+test('dominadas: el antebrazo es agarre (¼) desde la 0.31.0, y con straps no suma', () => {
   reset();
   S.workouts = { w1: { id: 'w1', date: today(), exercises: [{ exId: 'x-dominadas', sets: [set(0, 8)] }] } };
+  near(weekVolume(mondayOf(today())).vol.antebrazo, 0.25);
+  S.workouts.w1.exercises[0].straps = true;
+  near(weekVolume(mondayOf(today())).vol.antebrazo, 0);
+});
+
+test('el agarre no se suma donde el antebrazo ya cuenta como secundario', () => {
+  reset();
+  // Un ejercicio propio con antebrazo secundario y agarre marcado: cuenta ½, no ½ + ¼
+  S.exercises['u-x'] = { id: 'u-x', name: 'X', primary: ['dorsal'], secondary: ['antebrazo'], builtin: false, grip: ['antebrazo'] };
+  S.workouts = { w1: { id: 'w1', date: today(), exercises: [{ exId: 'u-x', sets: [set(50, 8)] }] } };
   near(weekVolume(mondayOf(today())).vol.antebrazo, 0.5);
 });
 

@@ -38,8 +38,8 @@ const E = [
   ['fondos', 'Fondos en paralelas', 'pecho triceps', 'delt-ant'],
   ['flexiones', 'Flexiones', 'pecho', 'triceps delt-ant abdominales'],
   // Espalda
-  ['dominadas', 'Dominadas', 'dorsal', 'biceps delt-post antebrazo'],
-  ['dominadas-supinas', 'Dominadas supinas', 'dorsal biceps', 'antebrazo'],
+  ['dominadas', 'Dominadas', 'dorsal', 'biceps delt-post'],
+  ['dominadas-supinas', 'Dominadas supinas', 'dorsal biceps', ''],
   ['jalon-pecho', 'Jalón al pecho', 'dorsal', 'biceps delt-post'],
   ['jalon-estrecho', 'Jalón agarre estrecho', 'dorsal', 'biceps'],
   ['jalon-neutro', 'Jalón agarre neutro', 'dorsal', 'biceps espalda-alta'],
@@ -51,10 +51,10 @@ const E = [
   ['remo-maquina', 'Remo en máquina', 'dorsal espalda-alta', 'delt-post biceps'],
   ['remo-t', 'Remo en T', 'dorsal espalda-alta', 'trapecio delt-post biceps lumbares'],
   ['pullover-polea', 'Pullover en polea', 'dorsal', 'triceps'],
-  ['peso-muerto', 'Peso muerto', 'isquios gluteos lumbares', 'cuadriceps trapecio dorsal antebrazo'],
-  ['encogimientos', 'Encogimientos', 'trapecio', 'antebrazo'],
+  ['peso-muerto', 'Peso muerto', 'isquios gluteos lumbares', 'cuadriceps trapecio dorsal'],
+  ['encogimientos', 'Encogimientos', 'trapecio', ''],
   ['encogimientos-inclinado', 'Encogimientos en banco inclinado', 'trapecio', 'espalda-alta'],
-  ['rack-pull', 'Rack pull', 'trapecio lumbares gluteos', 'isquios espalda-alta antebrazo'],
+  ['rack-pull', 'Rack pull', 'trapecio lumbares gluteos', 'isquios espalda-alta'],
   ['hiperextensiones', 'Hiperextensiones', 'lumbares', 'gluteos isquios'],
   // Hombros
   ['press-militar', 'Press militar con barra', 'delt-ant', 'triceps delt-lat'],
@@ -127,8 +127,11 @@ const COMPOUND = new Set(('press-banca press-inclinado-barra press-mancuernas pr
 
 // Trabajo de agarre: el antebrazo suma 0,25 por serie en jalones y remos (sostiene la carga, pero
 // trabaja bastante menos que en un curl). Donde ya cuenta como principal o secundario no se añade.
+// Ejercicios donde el antebrazo solo sujeta la carga: suma «agarre» (¼ de serie) y en el entreno sale la casilla «Straps».
+// Desde la 0.31.0 incluye peso muerto, rack pull, encogimientos y dominadas (antes con el antebrazo como secundario).
 const GRIP = new Set(('jalon-pecho jalon-estrecho jalon-neutro remo-barra remo-mancuerna remo-polea remo-unilateral-polea '
-  + 'remo-abierto-polea remo-maquina remo-t').split(' '));
+  + 'remo-abierto-polea remo-maquina remo-t dominadas dominadas-supinas peso-muerto peso-muerto-rumano rack-pull '
+  + 'encogimientos encogimientos-inclinado').split(' '));
 export const GRIP_FACTOR = 0.25;
 
 const split = (s) => (s ? s.split(' ') : []);

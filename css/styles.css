@@ -1169,3 +1169,4 @@ button.wk-note { display: block; width: 100%; text-align: left; border: 0; color
 .month-table th[scope="row"] { white-space: nowrap; }
 .month-table td { font-variant-numeric: tabular-nums; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.wk-straps { margin: 4px 0 8px; font-size: var(--step--1); }

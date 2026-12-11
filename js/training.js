@@ -3,7 +3,7 @@ import { TEMPLATES } from './templates.js';
 import { bodyPair, bodySVG, dominantView, musclesLabel } from './bodymap.js';
 import { $, addDays, clockLabel, csvNum, csvText, dateShort, dayLabel, deliverCsv, durLabel, esc, fmt, inputVal, norm, num, parseISO, plural, restLabel, today, uid } from './util.js';
 import { S, saveExercises, saveRoutines, saveSettings, saveWorkout } from './state.js';
-import { SEG_LABEL, allExercises, currentGym, emptySet, exCfg, exGyms, exInGym, exName, exerciseHistory, fixedNote, getEx, gymList, gymName, gymOf, gymsUsed, isEffective, isSeg, lastPerformance, mondayOf, musclesText, nextInRotation, setText, setsText, suggestion, weekLevels, weekVolume, workoutDuration, workoutLevels, workoutStats, workoutVolume, workoutsSorted } from './derived.js';
+import { SEG_LABEL, allExercises, currentGym, emptySet, exCfg, exGyms, exInGym, exName, exerciseHistory, fixedNote, getEx, gripOf, gymList, gymName, gymOf, gymsUsed, hasGrip, isEffective, isSeg, lastPerformance, lastStraps, mondayOf, musclesText, nextInRotation, setText, setsText, suggestion, weekLevels, weekVolume, workoutDuration, workoutLevels, workoutStats, workoutVolume, workoutsSorted } from './derived.js';
 import { ACTIONS, CHANGES, FORMS, HOOKS, INPUTS, SHEETS, VIEWS, closeSheets, pageList, popSheet, popTo, pushSheet, render, renderSheets, replaceTop, toast, undoable } from './ui.js';
 import { bar } from './food.js';
 import { drawSeries } from './progress.js';
@@ -28,7 +28,7 @@ export function newWorkout(fromRoutine) {
   if (fromRoutine) {
     for (const it of fromRoutine.items) {
       const n = Math.max(1, it.sets || 3);
-      w.exercises.push({ exId: it.exId, name: getEx(it.exId)?.name || '', sets: Array.from({ length: n }, emptySet) });
+      w.exercises.push(newEntry(it.exId, n));
     }
   }
   S.workouts[w.id] = w;
@@ -48,6 +48,7 @@ export function copyWorkout(src) {
     const main = (we.sets || []).filter((st) => !isSeg(st));
     const out = { exId: we.exId, name: getEx(we.exId)?.name || we.name || '', sets: (main.length ? main : [{}]).map((st) => ({ ...emptySet(), t: st.t === 'w' ? 'w' : 'n' })) };
     if (we.ss) out.ss = we.ss;
+    if (we.straps) out.straps = true;
     return out;
   });
   saveWorkout(w.id);
@@ -245,7 +246,9 @@ SHEETS.workout = {
       }).join('');
       return `
       <section class="wk-ex${ssCls}">${ssTag}${head}
-        <p class="wk-muscles">${esc(musclesText(ex))}</p>
+        <p class="wk-muscles">${esc(musclesText(ex, we))}</p>
+        ${hasGrip(we.exId) ? `<label class="check wk-straps"><input type="checkbox" data-change="we-straps" data-i="${i}" ${we.straps ? 'checked' : ''}>
+          <span><b>Straps</b> <small class="muted">· ${we.straps ? 'el antebrazo no suma en este ejercicio hoy' : 'márcalo si usas straps: el antebrazo no sumará'}</small></span></label>` : ''}
         ${fixed ? `<button type="button" class="wk-note" data-act="ex-note-open" data-i="${i}"><b>Fija${gymOf(w) ? ` en ${esc(gymName(gymOf(w)))}` : ''}:</b> ${esc(fixed)}</button>` : ''}
         ${we.note ? `<button type="button" class="wk-note today" data-act="ex-note-open" data-i="${i}"><b>Nota:</b> ${esc(we.note)}</button>` : ''}
         ${last ? `<p class="wk-last">Última vez (${dateShort(last.date)}): ${setsText(last.all)}</p>` : ''}
@@ -515,12 +518,19 @@ export function replaceExercise(target, idx, exId) {
   }
 }
 
+// Ejercicio nuevo en un entreno; los straps salen como la última vez
+function newEntry(exId, n) {
+  const we = { exId, name: getEx(exId)?.name || '', sets: Array.from({ length: n }, emptySet) };
+  if (hasGrip(exId) && lastStraps(exId)) we.straps = true;
+  return we;
+}
+
 export function addExerciseTo(target, exId) {
   if (target.type === 'workout') {
     const w = S.workouts[target.id];
     const last = lastPerformance(exId, w);
     const n = last ? last.sets.length : 3;
-    w.exercises.push({ exId, name: getEx(exId)?.name || '', sets: Array.from({ length: n }, emptySet) });
+    w.exercises.push(newEntry(exId, n));
     saveWorkout(w.id);
   } else if (target.type === 'routine') {
     target.draft.items.push({ exId, sets: 3 });
@@ -535,6 +545,7 @@ SHEETS['ex-edit'] = {
   render: (s) => {
     const d = s.draft;
     d.gyms = exGyms(d);
+    if (!Array.isArray(d.grip)) d.grip = gripOf(d.id);
     const chips = (role) => MUSCLES.map((m) => {
       const on = d[role].includes(m.k);
       return `<button type="button" class="chip${on ? ' on' : ''}" data-act="ex-muscle" data-role="${role}" data-m="${m.k}" aria-pressed="${on}">${m.l}</button>`;
@@ -544,6 +555,8 @@ SHEETS['ex-edit'] = {
       <label class="field"><span>Nombre</span><input id="exf-name" type="text" value="${esc(d.name)}" placeholder="p. ej. Press inclinado en Smith" autocomplete="off" data-input="exf-name"></label>
       <div class="field"><span>Músculos principales <small>(cuentan 1 serie)</small></span><div class="chips">${chips('primary')}</div></div>
       <div class="field"><span>Músculos secundarios <small>(cuentan media serie)</small></span><div class="chips">${chips('secondary')}</div></div>
+      <label class="check top-gap"><input id="exf-grip" type="checkbox" data-change="exf-grip" ${d.grip.includes('antebrazo') ? 'checked' : ''}>
+        <span><b>Trabaja el agarre</b> <small class="muted">· el antebrazo suma un cuarto de serie (jalones, remos…). En el entreno saldrá la casilla «Straps»</small></span></label>
       ${gymList().length ? `<div class="field"><span>Dónde está <small>(para máquinas que solo hay en un gimnasio)</small></span><div class="chips">
         <button type="button" class="chip${d.gyms.length ? '' : ' on'}" data-act="exf-gym" data-v="" aria-pressed="${!d.gyms.length}">Todos los gimnasios</button>
         ${gymList().map((g) => `<button type="button" class="chip${d.gyms.includes(g.id) ? ' on' : ''}" data-act="exf-gym" data-v="${esc(g.id)}" aria-pressed="${d.gyms.includes(g.id)}">${esc(g.name)}</button>`).join('')}
@@ -1127,7 +1140,7 @@ Object.assign(ACTIONS, {
       d.name = $('#exf-name').value.trim();
       if (!d.name) { toast('Ponle un nombre al ejercicio.'); return; }
       if (!d.primary.length) { toast('Elige al menos un músculo principal.'); return; }
-      S.exercises[d.id] = { id: d.id, name: d.name, primary: d.primary, secondary: d.secondary, builtin: !!EXERCISES_BY_ID[d.id] };
+      S.exercises[d.id] = { id: d.id, name: d.name, primary: d.primary, secondary: d.secondary, builtin: !!EXERCISES_BY_ID[d.id], grip: Array.isArray(d.grip) ? d.grip : gripOf(d.id) };
       const gyms = exGyms(d);
       if (gyms.length) S.exercises[d.id].gyms = gyms;
       saveExercises();
@@ -1385,6 +1398,19 @@ function setField(el, top, field) {
   saveWorkout(w.id);
 }
 
+CHANGES['exf-grip'] = (el, top) => {
+  if (!top?.draft) return;
+  top.draft.name = $('#exf-name')?.value ?? top.draft.name;
+  top.draft.grip = el.checked ? ['antebrazo'] : [];
+};
+CHANGES['we-straps'] = (el, top) => {
+  const w = top && S.workouts[top.id];
+  const we = w?.exercises[+el.dataset.i];
+  if (!we) return;
+  if (el.checked) we.straps = true; else delete we.straps;
+  saveWorkout(w.id);
+  renderSheets();
+};
 CHANGES['wk-date'] = (el, top) => {
   const w = S.workouts[top?.id];
   if (w && el.value) { w.date = el.value; saveWorkout(w.id); renderSheets(); }

@@ -222,15 +222,28 @@ export function setLoad(sets) {
   return load;
 }
 
-// Músculos que trabajan el agarre en este ejercicio (siempre según la ficha de la app, aunque se hayan editado los músculos)
-export function gripOf(exId, ex) {
-  const g = EXERCISES_BY_ID[exId]?.grip || [];
+// Músculos que trabajan el agarre en este ejercicio: lo que diga el ejercicio guardado («Trabaja el agarre»
+// al editarlo) o, si nunca se ha tocado, la ficha de la app. Con straps (we.straps) ese día no hay agarre.
+export function gripOf(exId, ex, we) {
+  if (we?.straps) return [];
+  const own = S.exercises[exId];
+  const g = Array.isArray(own?.grip) ? own.grip : (EXERCISES_BY_ID[exId]?.grip || []);
   return ex ? g.filter((m) => !ex.primary.includes(m) && !ex.secondary.includes(m)) : g;
+}
+// ¿Tiene sentido la casilla «Straps» en este ejercicio? (solo si suma agarre)
+export const hasGrip = (exId) => { const ex = getEx(exId); return !!ex && gripOf(exId, ex).length > 0; };
+// Straps de la última vez que se hizo el ejercicio (para que la casilla salga igual)
+export function lastStraps(exId) {
+  for (const w of workoutsSorted()) {
+    const we = w.exercises.find((x) => x.exId === exId);
+    if (we) return !!we.straps;
+  }
+  return false;
 }
 
 // Suma al recuento por músculo las series de un ejercicio
 const KNOWN_MUSCLE = new Set(MUSCLES.map((m) => m.k));
-function addLoad(vol, ex, exId, load, byMuscle, name) {
+function addLoad(vol, ex, exId, load, byMuscle, name, we) {
   const add = (m, v) => {
     if (!KNOWN_MUSCLE.has(m)) return; // músculo que esta versión no conoce: no cuenta
     vol[m] = (vol[m] || 0) + v;
@@ -238,7 +251,7 @@ function addLoad(vol, ex, exId, load, byMuscle, name) {
   };
   for (const m of ex.primary) add(m, load);
   for (const m of ex.secondary) add(m, load / 2);
-  for (const m of gripOf(exId, ex)) add(m, load * GRIP_FACTOR);
+  for (const m of gripOf(exId, ex, we)) add(m, load * GRIP_FACTOR);
 }
 
 // Texto de unas series con sus bajadas y bloques: «25×7 (DS 20×6, 15×5)» o «60×10 (RP +4 +3)»
@@ -255,11 +268,11 @@ export function setsText(sets) {
 }
 export const workoutsSorted = () => Object.values(S.workouts).sort((a, b) => (b.date + (b.start || '')).localeCompare(a.date + (a.start || '')));
 export const setText = (st) => `${st.kg == null ? '–' : fmt(st.kg, 2)}×${st.reps == null ? '–' : fmt(st.reps)}`;
-export const musclesText = (ex) => {
+export const musclesText = (ex, we) => {
   if (!ex) return '';
   const p = ex.primary.map((m) => MUSCLE_NAME[m]).join(', ');
   const s = ex.secondary.map((m) => MUSCLE_NAME[m]).join(', ');
-  const g = gripOf(ex.id, ex).map((m) => MUSCLE_NAME[m]).join(', ');
+  const g = gripOf(ex.id, ex, we).map((m) => MUSCLE_NAME[m]).join(', ');
   return p + (s ? ` · también ${s.toLowerCase()}` : '') + (g ? ` · agarre: ${g.toLowerCase()}` : '');
 };
 
@@ -283,10 +296,10 @@ export function workoutStats(w) {
 // Tonelaje directo: los kg del ejercicio cuentan solo para sus músculos principales.
 // Indirecto (aparte): los kg de los ejercicios donde el músculo es secundario o de agarre.
 // En pantalla solo se suma al directo si se activa «Añadir tonelaje indirecto».
-function addTonnage(ton, tonInd, ex, exId, kg) {
+function addTonnage(ton, tonInd, ex, exId, kg, we) {
   if (!kg) return;
   for (const m of ex.primary) if (KNOWN_MUSCLE.has(m)) ton[m] = (ton[m] || 0) + kg;
-  if (tonInd) for (const m of [...ex.secondary, ...gripOf(exId, ex)]) if (KNOWN_MUSCLE.has(m)) tonInd[m] = (tonInd[m] || 0) + kg;
+  if (tonInd) for (const m of [...ex.secondary, ...gripOf(exId, ex, we)]) if (KNOWN_MUSCLE.has(m)) tonInd[m] = (tonInd[m] || 0) + kg;
 }
 
 export const weekVolume = (monday) => periodVolume(monday, addDays(monday, 6));
@@ -307,8 +320,8 @@ export function periodVolume(from, end) {
       const n = setLoad(we.sets);
       if (!ex || !n) continue;
       sets += we.sets.filter(isMainSet).length;
-      addLoad(vol, ex, we.exId, n, byMuscle, exName(we));
-      addTonnage(ton, tonInd, ex, we.exId, setTonnage(we.sets));
+      addLoad(vol, ex, we.exId, n, byMuscle, exName(we), we);
+      addTonnage(ton, tonInd, ex, we.exId, setTonnage(we.sets), we);
     }
   }
   return { vol, ton, tonInd, byMuscle, sessions, sets };
@@ -758,8 +771,8 @@ export function workoutVolume(w) {
     const ex = getEx(we.exId);
     const n = setLoad(we.sets);
     if (!ex || !n) continue;
-    addLoad(vol, ex, we.exId, n);
-    addTonnage(ton, tonInd, ex, we.exId, setTonnage(we.sets));
+    addLoad(vol, ex, we.exId, n, null, '', we);
+    addTonnage(ton, tonInd, ex, we.exId, setTonnage(we.sets), we);
     for (const m of ex.primary) prim.add(m);
   }
   return { vol, ton, tonInd, prim };

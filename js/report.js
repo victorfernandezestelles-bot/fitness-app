@@ -52,7 +52,7 @@ function exerciseLine(we) {
   const eff = (we.sets || []).filter((st) => st.t !== 'w' && isEffective(st));
   if (!eff.length) return null;
   const rir = eff.filter((st) => !isSeg(st) && st.rir != null).map((st) => fmt(st.rir));
-  return { name: exName(we), sets: setsText(eff), rir: rir.length ? rir.join('/') : '', note: we.note || '' };
+  return { name: exName(we) + (we.straps ? ' (con straps)' : ''), sets: setsText(eff), rir: rir.length ? rir.join('/') : '', note: we.note || '' };
 }
 
 // Contenido del informe; text = true para la versión en texto
