@@ -3,7 +3,7 @@ import { TEMPLATES } from './templates.js';
 import { bodyPair, bodySVG, dominantView, musclesLabel } from './bodymap.js';
 import { $, addDays, clockLabel, csvNum, csvText, dateShort, dayLabel, deliverCsv, durLabel, esc, fmt, inputVal, norm, num, parseISO, plural, restLabel, today, uid } from './util.js';
 import { S, saveExercises, saveRoutines, saveSettings, saveWorkout } from './state.js';
-import { SEG_LABEL, allExercises, currentGym, emptySet, exCfg, exGyms, exInGym, exName, exerciseHistory, fixedNote, getEx, gripOf, gymList, gymName, gymOf, gymsUsed, hasGrip, isEffective, isSeg, lastPerformance, lastStraps, mondayOf, musclesText, nextInRotation, setText, setsText, suggestion, weekLevels, weekVolume, workoutDuration, workoutLevels, workoutStats, workoutVolume, workoutsSorted } from './derived.js';
+import { SEG_LABEL, allExercises, currentGym, defaultGrip, emptySet, exCfg, exGyms, exInGym, exName, exerciseHistory, fixedNote, getEx, gymList, gymName, gymOf, gymsUsed, hasGrip, isEffective, isSeg, lastPerformance, lastStraps, mondayOf, musclesText, nextInRotation, setText, setsText, suggestion, weekLevels, weekVolume, workoutDuration, workoutLevels, workoutStats, workoutVolume, workoutsSorted } from './derived.js';
 import { ACTIONS, CHANGES, FORMS, HOOKS, INPUTS, SHEETS, VIEWS, closeSheets, pageList, popSheet, popTo, pushSheet, render, renderSheets, replaceTop, toast, undoable } from './ui.js';
 import { bar } from './food.js';
 import { drawSeries } from './progress.js';
@@ -545,7 +545,10 @@ SHEETS['ex-edit'] = {
   render: (s) => {
     const d = s.draft;
     d.gyms = exGyms(d);
-    if (!Array.isArray(d.grip)) d.grip = gripOf(d.id);
+    // Sin tocar la casilla, «Trabaja el agarre» sigue a los músculos (espalda = sí); al tocarla queda fija
+    if (!Array.isArray(d.grip)) d.gripAuto = true;
+    const gripOn = (d.gripAuto ? defaultGrip(d.id, d) : d.grip).includes('antebrazo');
+    if (d.vol !== 0.5) d.vol = 1;
     const chips = (role) => MUSCLES.map((m) => {
       const on = d[role].includes(m.k);
       return `<button type="button" class="chip${on ? ' on' : ''}" data-act="ex-muscle" data-role="${role}" data-m="${m.k}" aria-pressed="${on}">${m.l}</button>`;
@@ -555,8 +558,12 @@ SHEETS['ex-edit'] = {
       <label class="field"><span>Nombre</span><input id="exf-name" type="text" value="${esc(d.name)}" placeholder="p. ej. Press inclinado en Smith" autocomplete="off" data-input="exf-name"></label>
       <div class="field"><span>Músculos principales <small>(cuentan 1 serie)</small></span><div class="chips">${chips('primary')}</div></div>
       <div class="field"><span>Músculos secundarios <small>(cuentan media serie)</small></span><div class="chips">${chips('secondary')}</div></div>
-      <label class="check top-gap"><input id="exf-grip" type="checkbox" data-change="exf-grip" ${d.grip.includes('antebrazo') ? 'checked' : ''}>
+      <label class="check top-gap"><input id="exf-grip" type="checkbox" data-change="exf-grip" ${gripOn ? 'checked' : ''}>
         <span><b>Trabaja el agarre</b> <small class="muted">· el antebrazo suma un cuarto de serie (jalones, remos…). En el entreno saldrá la casilla «Straps»</small></span></label>
+      <div class="field top-gap"><span>Cuenta en el volumen</span><div class="chips">
+        <button type="button" class="chip${d.vol === 0.5 ? '' : ' on'}" data-act="exf-vol" data-v="1" aria-pressed="${d.vol !== 0.5}">Serie completa</button>
+        <button type="button" class="chip${d.vol === 0.5 ? ' on' : ''}" data-act="exf-vol" data-v="0.5" aria-pressed="${d.vol === 0.5}">Media serie</button>
+      </div><p class="hint">${d.vol === 0.5 ? 'Cada serie cuenta la mitad en las series por músculo (para ejercicios que alargan otra serie, como un Kelso tras el remo). El tonelaje cuenta entero.' : 'Cada serie cuenta entera para sus músculos.'}</p></div>
       ${gymList().length ? `<div class="field"><span>Dónde está <small>(para máquinas que solo hay en un gimnasio)</small></span><div class="chips">
         <button type="button" class="chip${d.gyms.length ? '' : ' on'}" data-act="exf-gym" data-v="" aria-pressed="${!d.gyms.length}">Todos los gimnasios</button>
         ${gymList().map((g) => `<button type="button" class="chip${d.gyms.includes(g.id) ? ' on' : ''}" data-act="exf-gym" data-v="${esc(g.id)}" aria-pressed="${d.gyms.includes(g.id)}">${esc(g.name)}</button>`).join('')}
@@ -1140,7 +1147,9 @@ Object.assign(ACTIONS, {
       d.name = $('#exf-name').value.trim();
       if (!d.name) { toast('Ponle un nombre al ejercicio.'); return; }
       if (!d.primary.length) { toast('Elige al menos un músculo principal.'); return; }
-      S.exercises[d.id] = { id: d.id, name: d.name, primary: d.primary, secondary: d.secondary, builtin: !!EXERCISES_BY_ID[d.id], grip: Array.isArray(d.grip) ? d.grip : gripOf(d.id) };
+      S.exercises[d.id] = { id: d.id, name: d.name, primary: d.primary, secondary: d.secondary, builtin: !!EXERCISES_BY_ID[d.id],
+        grip: d.gripAuto || !Array.isArray(d.grip) ? defaultGrip(d.id, d) : d.grip };
+      if (d.vol === 0.5) S.exercises[d.id].vol = 0.5;
       const gyms = exGyms(d);
       if (gyms.length) S.exercises[d.id].gyms = gyms;
       saveExercises();
@@ -1149,6 +1158,12 @@ Object.assign(ACTIONS, {
       else if (top.then) addExerciseTo(top.then, d.id);
       else popSheet();
       return;
+  },
+  'exf-vol': (el, top) => {
+    const d = top.draft;
+    d.name = $('#exf-name')?.value ?? d.name;
+    d.vol = el.dataset.v === '0.5' ? 0.5 : 1;
+    renderSheets();
   },
   'exf-gym': (el, top) => {
     const d = top.draft;
@@ -1402,6 +1417,7 @@ CHANGES['exf-grip'] = (el, top) => {
   if (!top?.draft) return;
   top.draft.name = $('#exf-name')?.value ?? top.draft.name;
   top.draft.grip = el.checked ? ['antebrazo'] : [];
+  top.draft.gripAuto = false;
 };
 CHANGES['we-straps'] = (el, top) => {
   const w = top && S.workouts[top.id];

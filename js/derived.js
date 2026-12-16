@@ -222,14 +222,26 @@ export function setLoad(sets) {
   return load;
 }
 
+// Ejercicios de espalda: el principal es dorsal, espalda alta o trapecio (0.32.0: suman agarre por defecto)
+const BACK_PRIMARY_SET = new Set(['dorsal', 'espalda-alta', 'trapecio']);
+export const isBackEx = (ex) => !!ex && (ex.primary || []).some((m) => BACK_PRIMARY_SET.has(m));
+// Agarre si nunca se ha tocado «Trabaja el agarre»: la ficha de la app o, en cualquier ejercicio de espalda, el antebrazo
+export function defaultGrip(exId, ex) {
+  const cat = EXERCISES_BY_ID[exId]?.grip;
+  if (cat && cat.length) return cat;
+  return isBackEx(ex) ? ['antebrazo'] : [];
+}
 // Músculos que trabajan el agarre en este ejercicio: lo que diga el ejercicio guardado («Trabaja el agarre»
-// al editarlo) o, si nunca se ha tocado, la ficha de la app. Con straps (we.straps) ese día no hay agarre.
+// al editarlo) o, si nunca se ha tocado, lo de defaultGrip. Con straps (we.straps) ese día no hay agarre.
 export function gripOf(exId, ex, we) {
   if (we?.straps) return [];
   const own = S.exercises[exId];
-  const g = Array.isArray(own?.grip) ? own.grip : (EXERCISES_BY_ID[exId]?.grip || []);
+  const g = Array.isArray(own?.grip) ? own.grip : defaultGrip(exId, ex || getEx(exId));
   return ex ? g.filter((m) => !ex.primary.includes(m) && !ex.secondary.includes(m)) : g;
 }
+// «Cuenta en el volumen» (0.32.0): media serie en ejercicios que prolongan otra serie (p. ej. Kelso tras remo).
+// Solo afecta a las series por músculo; el tonelaje sigue completo.
+export const volFactor = (ex) => (Number(ex?.vol) === 0.5 ? 0.5 : 1);
 // ¿Tiene sentido la casilla «Straps» en este ejercicio? (solo si suma agarre)
 export const hasGrip = (exId) => { const ex = getEx(exId); return !!ex && gripOf(exId, ex).length > 0; };
 // Straps de la última vez que se hizo el ejercicio (para que la casilla salga igual)
@@ -244,6 +256,7 @@ export function lastStraps(exId) {
 // Suma al recuento por músculo las series de un ejercicio
 const KNOWN_MUSCLE = new Set(MUSCLES.map((m) => m.k));
 function addLoad(vol, ex, exId, load, byMuscle, name, we) {
+  load *= volFactor(ex);
   const add = (m, v) => {
     if (!KNOWN_MUSCLE.has(m)) return; // músculo que esta versión no conoce: no cuenta
     vol[m] = (vol[m] || 0) + v;
@@ -273,7 +286,7 @@ export const musclesText = (ex, we) => {
   const p = ex.primary.map((m) => MUSCLE_NAME[m]).join(', ');
   const s = ex.secondary.map((m) => MUSCLE_NAME[m]).join(', ');
   const g = gripOf(ex.id, ex, we).map((m) => MUSCLE_NAME[m]).join(', ');
-  return p + (s ? ` · también ${s.toLowerCase()}` : '') + (g ? ` · agarre: ${g.toLowerCase()}` : '');
+  return p + (s ? ` · también ${s.toLowerCase()}` : '') + (g ? ` · agarre: ${g.toLowerCase()}` : '') + (volFactor(ex) < 1 ? ' · cuenta media serie' : '');
 };
 
 // Kg movidos en unas series: kilos × repeticiones de las series efectivas (sin calentamiento)
@@ -653,7 +666,7 @@ export function monthReport(ym) {
   for (const w of workouts) {
     for (const we of w.exercises) {
       const ex = getEx(we.exId);
-      const n = setLoad(we.sets);
+      const n = setLoad(we.sets) * volFactor(ex);
       if (!ex || !n) continue;
       for (const m of ex.primary) if (KNOWN_MUSCLE.has(m)) direct[m] += n;
       for (const m of ex.secondary) if (KNOWN_MUSCLE.has(m)) indirect[m] += n;
